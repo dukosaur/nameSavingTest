@@ -1,7 +1,7 @@
 'use client';
 
-import { useFormState, useFormStatus } from 'react-dom';
-import { useEffect, useRef } from 'react';
+import { useFormStatus } from 'react-dom';
+import { useEffect, useRef, useActionState } from 'react';
 import { saveName } from '@/app/actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,7 +25,7 @@ function SubmitButton() {
 }
 
 export function NameForm() {
-  const [state, formAction] = useFormState(saveName, initialState);
+  const [state, formAction] = useActionState(saveName, initialState);
   const { toast } = useToast();
   const formRef = useRef<HTMLFormElement>(null);
 
