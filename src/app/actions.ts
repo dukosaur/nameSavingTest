@@ -3,6 +3,8 @@
 import { z } from 'zod';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { errorEmitter } from '@/firebase/error-emitter';
+import { FirestorePermissionError } from '@/firebase/errors';
 
 const NameSchema = z.object({
   name: z.string().min(2, { message: 'Name must be at least 2 characters.' }).max(50, { message: 'Name cannot be longer than 50 characters.'}),
@@ -32,21 +34,26 @@ export async function saveName(prevState: any, formData: FormData) {
     };
   }
 
-  try {
-    const docRef = await addDoc(collection(db, 'users', userId, 'name_entries'), {
-      name: name,
-      createdAt: serverTimestamp(),
+  const nameEntryData = {
+    name: name,
+    createdAt: serverTimestamp(),
+  };
+
+  const collectionRef = collection(db, 'users', userId, 'name_entries');
+
+  addDoc(collectionRef, nameEntryData)
+    .catch((serverError) => {
+      const permissionError = new FirestorePermissionError({
+        path: collectionRef.path,
+        operation: 'create',
+        requestResourceData: nameEntryData,
+      });
+
+      errorEmitter.emit('permission-error', permissionError);
     });
 
-    return {
-      message: `Successfully saved "${name}"!`,
-      success: true,
-    };
-  } catch (e) {
-    console.error('Error adding document: ', e);
-    return {
-      message: 'Failed to save name to the database.',
-      success: false,
-    };
-  }
+  return {
+    message: `Successfully saved "${name}"!`,
+    success: true,
+  };
 }
