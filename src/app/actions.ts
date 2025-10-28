@@ -1,3 +1,4 @@
+
 'use server';
 
 import { z } from 'zod';
@@ -7,7 +8,7 @@ import { revalidatePath } from 'next/cache';
 
 const NameSchema = z.object({
   name: z.string().min(2, { message: 'Name must be at least 2 characters.' }).max(50, { message: 'Name cannot be longer than 50 characters.'}),
-  userId: z.string(),
+  userId: z.string().min(1, { message: 'User ID is required.' }),
 });
 
 export async function saveName(prevState: any, formData: FormData) {
@@ -26,13 +27,6 @@ export async function saveName(prevState: any, formData: FormData) {
 
   const { name, userId } = validatedFields.data;
 
-  if (!userId) {
-    return {
-      message: 'You must be logged in to save a name.',
-      success: false,
-    };
-  }
-
   const nameEntryData = {
     name: name,
     createdAt: serverTimestamp(),
@@ -42,7 +36,6 @@ export async function saveName(prevState: any, formData: FormData) {
     const collectionRef = collection(db, 'users', userId, 'name_entries');
     await addDoc(collectionRef, nameEntryData);
     
-    // Revalidate the page to show the new name
     revalidatePath('/');
 
     return {
@@ -51,8 +44,9 @@ export async function saveName(prevState: any, formData: FormData) {
     };
   } catch (error) {
     console.error("Error saving name: ", error);
+    // This will now return a more specific failure message to the form state.
     return {
-      message: 'Failed to save name to the database.',
+      message: 'Failed to save name to the database. Please check permissions.',
       success: false,
     };
   }
