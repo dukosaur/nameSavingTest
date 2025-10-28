@@ -1,60 +1,52 @@
 /**
- * @file Firestore Security Rules for Name Entries.
- *
- * @core_philosophy This ruleset enforces a strict user-ownership model for name entries.
- *  Each user can only access name entries associated with their own user ID.
- *
- * @data_structure All name entries are nested under /users/{userId}/name_entries/{nameEntryId}.
- *  The userId path segment must match the authenticated user's UID.
- *
- * @key_security_decisions
- *  - Listing name entries is allowed only for the owner of the entries.
- *  - The rules validate that the 'id' field in the name entry matches the 'userId' path parameter during creation to maintain data consistency.
- *  - The rules also enforce immutability for the 'id' field on updates.
- *
- * @denormalization_for_authorization N/A - The path-based ownership model avoids the need for data denormalization.
- * @structural_segregation N/A - There are no public/private versions of data. All data is private and user-specific.
+ * @file Firestore Security Rules for Name Entries
+ * @core_philosophy This ruleset enforces a strict user-ownership model, ensuring that only authenticated users can access and manage their own name entries.
+ * @data_structure All name entries are nested under /users/{userId}/name_entries/{nameEntryId}, providing a clear hierarchical structure.
+ * @key_security_decisions The rules explicitly deny listing of all users in the database. All write operations are restricted to the authenticated user who owns the data. Data consistency is enforced by matching the userId from the path with the data in the document.
+ * @denormalization_for_authorization The 'userId' is implicitly denormalized by its presence in the path, allowing direct access checks.
+ * @structural_segregation The structure inherently segregates data by user, enhancing privacy.
  */
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
     /**
-     * @description Enforces access control for name entries, allowing users to manage their own entries.
+     * @description Manages access to user's name entries.
      * @path /users/{userId}/name_entries/{nameEntryId}
-     * @allow (create) User 'user123' can create a name entry under /users/user123/name_entries/entry1 with a matching id.
-     * @allow (get) User 'user123' can get a name entry under /users/user123/name_entries/entry1 if it exists.
-     * @allow (list) User 'user123' can list name entries under /users/user123/name_entries.
-     * @allow (update) User 'user123' can update a name entry under /users/user123/name_entries/entry1 if it exists and they own it.
-     * @allow (delete) User 'user123' can delete a name entry under /users/user123/name_entries/entry1 if it exists and they own it.
-     * @deny (create) User 'user456' cannot create a name entry under /users/user123/name_entries/entry1.
-     * @deny (get) User 'user456' cannot get a name entry under /users/user123/name_entries/entry1.
-     * @deny (list) User 'user456' cannot list name entries under /users/user123/name_entries.
-     * @deny (update) User 'user456' cannot update a name entry under /users/user123/name_entries/entry1.
-     * @deny (delete) User 'user456' cannot delete a name entry under /users/user123/name_entries/entry1.
-     * @principle Enforces document ownership for all operations, using the userId path parameter.
+     * @allow (create) Authenticated user creates a new name entry under their own userId.
+     * @allow (update) Authenticated user updates their own name entry.
+     * @allow (delete) Authenticated user deletes their own name entry.
+     * @allow (get) Authenticated user retrieves their own name entry.
+     * @allow (list) Authenticated user lists their own name entries.
+     * @deny (create) Authenticated user attempts to create a name entry under another user's userId.
+     * @deny (update) Authenticated user attempts to update another user's name entry.
+     * @deny (delete) Authenticated user attempts to delete another user's name entry.
+     * @deny (get) Authenticated user attempts to retrieve another user's name entry.
+     * @principle Enforces document ownership for all operations, validating userId consistency.
      */
     match /users/{userId}/name_entries/{nameEntryId} {
-      // Helpers
+      // Helper function to check if the user is signed in
       function isSignedIn() {
         return request.auth != null;
       }
 
+      // Helper function to check if the requesting user is the owner of the document
       function isOwner(userId) {
         return request.auth.uid == userId;
       }
 
+      // Helper function to check if the requesting user is the owner of the existing document (update, delete)
       function isExistingOwner(userId) {
-        return isOwner(userId) && resource != null;
+          return isOwner(userId) && resource != null;
       }
-
+      
       // Read Permissions
       allow get: if isSignedIn() && isOwner(userId);
       allow list: if isSignedIn() && isOwner(userId);
 
       // Write Permissions
       allow create: if isSignedIn() && isOwner(userId) && request.resource.data.id == userId;
-      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
+      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id; // Enforce immutability of userId
       allow delete: if isExistingOwner(userId);
     }
   }
