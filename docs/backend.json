@@ -1,0 +1,61 @@
+{
+  "entities": {
+    "NameEntry": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "NameEntry",
+      "type": "object",
+      "description": "Represents a user's name entry stored in Firestore.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the NameEntry entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name entered by the user."
+        },
+        "submissionTimestamp": {
+          "type": "string",
+          "description": "The timestamp of when the name was submitted.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "submissionTimestamp"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}/name_entries/{nameEntryId}",
+        "definition": {
+          "entityName": "NameEntry",
+          "schema": {
+            "$ref": "#/backend/entities/NameEntry"
+          },
+          "description": "Stores name entries submitted by each user. Only the authenticated user can access entries under their own userId. Includes denormalized 'userId' for authorization independence",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            },
+            {
+              "name": "nameEntryId",
+              "description": "The unique identifier for the NameEntry."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The data structure is designed to store name entries submitted by users. It utilizes a path-based ownership model for simplicity and security. Each user's name entries are stored under their unique user ID in the `/users/{userId}/name_entries/{nameEntryId}` collection. This structure ensures that only the authenticated user can access their own name entries. This design promotes authorization independence, as the security rules can be written based solely on the user ID in the path and the authenticated user's ID, without requiring any `get()` calls to parent documents. The security rules will leverage `request.auth.uid` to validate access to the user-specific data. The QAPs (Rules are not Filters) requirement is naturally satisfied because list operations are scoped to the authenticated user's own name entries."
+  }
+}
