@@ -27,14 +27,12 @@ export async function saveName(prevState: any, formData: FormData) {
 
   const { name, userId } = validatedFields.data;
 
-  const nameEntryData = {
-    name: name,
-    createdAt: serverTimestamp(),
-  };
-
   try {
     const collectionRef = collection(db, 'users', userId, 'name_entries');
-    await addDoc(collectionRef, nameEntryData);
+    await addDoc(collectionRef, {
+      name: name,
+      createdAt: serverTimestamp(),
+    });
     
     revalidatePath('/');
 
@@ -44,7 +42,6 @@ export async function saveName(prevState: any, formData: FormData) {
     };
   } catch (error) {
     console.error("Error saving name: ", error);
-    // This will now return a more specific failure message to the form state.
     return {
       message: 'Failed to save name to the database. Please check permissions.',
       success: false,
