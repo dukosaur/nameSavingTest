@@ -2,79 +2,66 @@
  * @fileoverview Firestore Security Rules for the NameEntry application.
  *
  * Core Philosophy:
- * This ruleset enforces a strict user-ownership model. Each user can only
- * access their own name entries stored under their unique user ID.
+ * This ruleset enforces a strict user-ownership model. Each user can only access their own name entries.
  *
  * Data Structure:
- * All data is nested under `/users/{userId}/name_entries/{nameEntryId}`,
- * ensuring clear ownership and preventing cross-user data access. The `userId`
- * path segment is used to enforce this ownership.
+ * All data is nested under /users/{userId}/name_entries/{nameEntryId}.
  *
  * Key Security Decisions:
- * - Users can only create, read, update, and delete name entries under their own user ID.
- * - Listing of name entries is allowed, but only for the authenticated user's own entries.
- * - The rules explicitly prevent listing all users or name entries across all users,
- *   enforcing data privacy.
+ * - Users can only access their own name entries.
+ * - Listing name entries is allowed only for the owner.
+ * - Data shape validation is relaxed in prototyping mode, focusing on authorization.
  *
  * Denormalization for Authorization:
- * - The `userId` is present in the path `/users/{userId}/name_entries/{nameEntryId}`.
- *   This eliminates the need for `get()` calls to parent documents to verify ownership.
+ * The 'userId' is part of the document path, enabling authorization rules without additional reads.
  */
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
     /**
-     * @description Controls access to name entries for each user. Only the authenticated user can
-     *              access their own entries.
+     * @description Allows users to manage their own name entries.
      * @path /users/{userId}/name_entries/{nameEntryId}
-     * @allow (create) - Authenticated user creates a new name entry under their own userId.
-     *                  Example: request.auth.uid = "user123", request.resource.data.id = "user123"
-     * @allow (get) - Authenticated user reads a name entry under their own userId.
-     *                  Example: request.auth.uid = "user123", userId = "user123"
-     * @allow (list) - Authenticated user lists name entries under their own userId.
-     *                   Example: request.auth.uid = "user123", userId = "user123"
-     * @allow (update) - Authenticated user updates a name entry under their own userId.
-     *                   Example: request.auth.uid = "user123", userId = "user123"
-     * @allow (delete) - Authenticated user deletes a name entry under their own userId.
-     *                   Example: request.auth.uid = "user123", userId = "user123"
-     * @deny (create) - Authenticated user attempts to create a name entry under another user's userId.
-     *                  Example: request.auth.uid = "user123", userId = "user456"
-     * @deny (get) - Authenticated user attempts to read a name entry under another user's userId.
-     *               Example: request.auth.uid = "user123", userId = "user456"
-     * @deny (list) - Authenticated user attempts to list name entries under another user's userId.
-     *                Example: request.auth.uid = "user123", userId = "user456"
-     * @deny (update) - Authenticated user attempts to update a name entry under another user's userId.
-     *                  Example: request.auth.uid = "user123", userId = "user456"
-     * @deny (delete) - Authenticated user attempts to delete a name entry under another user's userId.
-     *                  Example: request.auth.uid = "user123", userId = "user456"
+     * @allow (create) User A creates a new name entry under their own userId.
+     *   - request.auth.uid: "user_a"
+     *   - request.resource.data: { "id": "user_a", "name": "My Name", "submissionTimestamp": "2024-01-01T00:00:00Z" }
+     * @allow (get) User A retrieves their own name entry.
+     *   - request.auth.uid: "user_a"
+     * @allow (update) User A updates their own name entry.
+     *   - request.auth.uid: "user_a"
+     * @allow (delete) User A deletes their own name entry.
+     *   - request.auth.uid: "user_a"
+     * @deny (create) User A attempts to create a name entry under User B's userId.
+     *   - request.auth.uid: "user_a"
+     *   - request.resource.data: { "id": "user_b", "name": "My Name", "submissionTimestamp": "2024-01-01T00:00:00Z" }
+     * @deny (get) User A attempts to retrieve User B's name entry.
+     *   - request.auth.uid: "user_a"
      * @principle Enforces document ownership for all operations.
      */
     match /users/{userId}/name_entries/{nameEntryId} {
-      // Helper function to check if the authenticated user is the owner of the document.
-      function isOwner(userId) {
-        return request.auth != null && request.auth.uid == userId;
+      // Helper function to check if the user is signed in.
+      function isSignedIn() {
+        return request.auth != null;
       }
 
-      // Helper function to check if the authenticated user is the owner of the document, and if the document exists.
+      // Helper function to check if the authenticated user is the owner.
+      function isOwner(userId) {
+        return request.auth.uid == userId;
+      }
+
+      // Helper function to check if the authenticated user is the existing owner.
       function isExistingOwner(userId) {
         return isOwner(userId) && resource != null;
       }
 
-      // Allows authenticated user to read their own name entries.
-      allow get: if isOwner(userId);
+      // Read rules
+      allow get: if isSignedIn() && isOwner(userId);
+      allow list: if isSignedIn() && isOwner(userId);
 
-      // Allows authenticated user to list name entries under their own userId.
-      allow list: if isOwner(userId);
-
-      // Allows authenticated user to create a new name entry under their own userId, and the document id is equal to the user id.
-      allow create: if isOwner(userId) && request.resource.data.id == userId;
-
-      // Allows authenticated user to update a name entry under their own userId, and does not change the immutable fields.
-      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
-
-      // Allows authenticated user to delete a name entry under their own userId.
-      allow delete: if isExistingOwner(userId);
+      // Write rules
+      allow create: if isSignedIn() && isOwner(userId) && request.resource.data.id == userId;
+      allow update: if isSignedIn() && isExistingOwner(userId) && request.resource.data.id == resource.data.id;
+      allow delete: if isSignedIn() && isExistingOwner(userId);
     }
   }
 }
