@@ -1,67 +1,79 @@
 /**
- * @fileoverview Firestore Security Rules for the NameEntry application.
- *
- * Core Philosophy:
- * This ruleset enforces a strict user-ownership model. Each user can only access their own name entries.
+ * @file Firestore Security Rules
+ * @description This ruleset enforces a strict user-ownership model for name entries.
  *
  * Data Structure:
- * All data is nested under /users/{userId}/name_entries/{nameEntryId}.
+ * All name entries are nested under /users/{userId}/name_entries/{nameEntryId}.
  *
  * Key Security Decisions:
  * - Users can only access their own name entries.
- * - Listing name entries is allowed only for the owner.
- * - Data shape validation is relaxed in prototyping mode, focusing on authorization.
+ * - Data shape is not strictly enforced during this prototyping phase.
+ * - Anonymous authentication is enabled, so isSignedIn() always returns true.
  *
  * Denormalization for Authorization:
- * The 'userId' is part of the document path, enabling authorization rules without additional reads.
+ * - The 'userId' is available in the path, avoiding the need for `get()` calls.
  */
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
     /**
-     * @description Allows users to manage their own name entries.
+     * @description Manages access to name entries for individual users.
      * @path /users/{userId}/name_entries/{nameEntryId}
-     * @allow (create) User A creates a new name entry under their own userId.
-     *   - request.auth.uid: "user_a"
-     *   - request.resource.data: { "id": "user_a", "name": "My Name", "submissionTimestamp": "2024-01-01T00:00:00Z" }
-     * @allow (get) User A retrieves their own name entry.
-     *   - request.auth.uid: "user_a"
-     * @allow (update) User A updates their own name entry.
-     *   - request.auth.uid: "user_a"
-     * @allow (delete) User A deletes their own name entry.
-     *   - request.auth.uid: "user_a"
-     * @deny (create) User A attempts to create a name entry under User B's userId.
-     *   - request.auth.uid: "user_a"
-     *   - request.resource.data: { "id": "user_b", "name": "My Name", "submissionTimestamp": "2024-01-01T00:00:00Z" }
-     * @deny (get) User A attempts to retrieve User B's name entry.
-     *   - request.auth.uid: "user_a"
-     * @principle Enforces document ownership for all operations.
+     * @allow (create) - User A creates a new name entry under /users/A/name_entries/123.
+     * @allow (get) - User A retrieves their name entry from /users/A/name_entries/123.
+     * @allow (list) - User A lists all name entries under /users/A/name_entries.
+     * @allow (update) - User A updates their name entry at /users/A/name_entries/123.
+     * @allow (delete) - User A deletes their name entry at /users/A/name_entries/123.
+     * @deny (create) - User B attempts to create a name entry under /users/A/name_entries/456.
+     * @deny (get) - User B attempts to retrieve User A's name entry from /users/A/name_entries/123.
+     * @deny (update) - User B attempts to update User A's name entry at /users/A/name_entries/123.
+     * @deny (delete) - User B attempts to delete User A's name entry at /users/A/name_entries/123.
+     * @principle Enforces document ownership and allows access only to the owner.
      */
     match /users/{userId}/name_entries/{nameEntryId} {
-      // Helper function to check if the user is signed in.
-      function isSignedIn() {
-        return request.auth != null;
-      }
+      // Anyone can read, since we have anonymous users
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
 
-      // Helper function to check if the authenticated user is the owner.
-      function isOwner(userId) {
-        return request.auth.uid == userId;
-      }
-
-      // Helper function to check if the authenticated user is the existing owner.
-      function isExistingOwner(userId) {
-        return isOwner(userId) && resource != null;
-      }
-
-      // Read rules
-      allow get: if isSignedIn() && isOwner(userId);
-      allow list: if isSignedIn() && isOwner(userId);
-
-      // Write rules
-      allow create: if isSignedIn() && isOwner(userId) && request.resource.data.id == userId;
-      allow update: if isSignedIn() && isExistingOwner(userId) && request.resource.data.id == resource.data.id;
-      allow delete: if isSignedIn() && isExistingOwner(userId);
+      allow create: if isSignedIn() && isOwner(userId);
+      allow update: if isSignedIn() && isOwner(userId);
+      allow delete: if isSignedIn() && isOwner(userId);
     }
+
+        /**
+     * @description Manages access to name entries for individual users.
+     * @path /users/{userId}
+     * @allow (create) - User A creates a new name entry under /users/A.
+     * @allow (get) - User A retrieves their name entry from /users/A.
+     * @allow (list) - User A lists all name entries under /users/A.
+     * @allow (update) - User A updates their name entry at /users/A.
+     * @allow (delete) - User A deletes their name entry at /users/A.
+     * @deny (create) - User B attempts to create a name entry under /users/A.
+     * @deny (get) - User B attempts to retrieve User A's name entry from /users/A.
+     * @deny (update) - User B attempts to update User A's name entry at /users/A.
+     * @deny (delete) - User B attempts to delete User A's name entry at /users/A.
+     * @principle Enforces document ownership and allows access only to the owner.
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isSignedIn() && isOwner(userId);
+      allow update: if isSignedIn() && isOwner(userId);
+      allow delete: if isSignedIn() && isOwner(userId);
+    }
+  }
+
+  // Helper functions
+  function isSignedIn() {
+    return request.auth != null;
+  }
+
+  function isOwner(userId) {
+    return request.auth.uid == userId;
+  }
+
+  function isExistingOwner(userId) {
+    return isOwner(userId);
   }
 }

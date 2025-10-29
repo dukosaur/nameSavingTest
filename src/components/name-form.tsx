@@ -1,8 +1,6 @@
 'use client';
 
-import { useFormStatus } from 'react-dom';
-import { useEffect, useRef, useActionState } from 'react';
-import { saveName } from '@/app/actions';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,28 +8,13 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { useFirebase } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
-
-const initialState = {
-  message: '',
-  success: false,
-};
-
-function SubmitButton() {
-  const { pending } = useFormStatus();
-  const { user } = useFirebase();
-
-  return (
-    <Button type="submit" aria-disabled={pending || !user} className="w-full">
-      {pending ? 'Saving...' : 'Save Name'}
-    </Button>
-  );
-}
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 
 export function NameForm() {
-  const [state, formAction] = useActionState(saveName, initialState);
   const { toast } = useToast();
   const formRef = useRef<HTMLFormElement>(null);
-  const { auth, user, isUserLoading } = useFirebase();
+  const { auth, firestore, user, isUserLoading } = useFirebase();
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isUserLoading && !user) {
@@ -39,23 +22,55 @@ export function NameForm() {
     }
   }, [isUserLoading, user, auth]);
 
-  useEffect(() => {
-    if (state.message) {
-      if (state.success) {
-        toast({
-          title: 'Success!',
-          description: state.message,
-        });
-        formRef.current?.reset();
-      } else {
-        toast({
-          title: 'Oops!',
-          description: state.message,
-          variant: 'destructive',
-        });
-      }
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    
+    if (!firestore || !user) {
+      toast({
+        title: 'Oops!',
+        description: 'Firebase is not ready. Please wait a moment and try again.',
+        variant: 'destructive',
+      });
+      return;
     }
-  }, [state, toast]);
+
+    const formData = new FormData(event.currentTarget);
+    const name = formData.get('name') as string;
+
+    if (!name.trim()) {
+      toast({
+        title: 'Oops!',
+        description: 'Please enter a name.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+    
+    try {
+      const collectionRef = collection(firestore, 'users', user.uid, 'name_entries');
+      await addDoc(collectionRef, {
+        name: name,
+        createdAt: serverTimestamp(),
+      });
+      
+      toast({
+        title: 'Success!',
+        description: `Successfully saved "${name}"!`,
+      });
+      formRef.current?.reset();
+    } catch (error) {
+      console.error("Error saving name: ", error);
+      toast({
+        title: 'Oops!',
+        description: 'Failed to save name. Please check permissions.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <Card className="w-full animate-in fade-in-0 duration-500">
@@ -63,16 +78,17 @@ export function NameForm() {
         <CardTitle className="text-3xl font-headline">NameSaver</CardTitle>
         <CardDescription>Enter your name to save it to our database.</CardDescription>
       </CardHeader>
-      <form ref={formRef} action={formAction}>
+      <form ref={formRef} onSubmit={handleSubmit}>
         <CardContent>
           <div className="space-y-2">
             <Label htmlFor="name" className="sr-only">Name</Label>
             <Input id="name" name="name" placeholder="e.g., Jane Doe" required />
-            {user && <input type="hidden" name="userId" value={user.uid} />}
           </div>
         </CardContent>
         <CardFooter>
-          <SubmitButton />
+          <Button type="submit" disabled={isSubmitting || !user} className="w-full">
+            {isSubmitting ? 'Saving...' : 'Save Name'}
+          </Button>
         </CardFooter>
       </form>
     </Card>
